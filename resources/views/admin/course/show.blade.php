@@ -275,7 +275,7 @@
         function confirmDelete() {
             if (confirm('Are you sure you want to delete this course? This action cannot be undone.')) {
                 alert('Course deleted successfully!');
-                window.location.href = 'my-courses.html';
+                window.location.href = "{{ route('admin.course.index') }}";
             }
         }
 
