@@ -1,13 +1,18 @@
- <aside class="w-64 bg-white border-r border-slate-200 flex flex-col shrink-0">
+ <aside id="admin-sidebar" class="w-64 bg-white border-r border-slate-200/80 flex flex-col shrink-0">
      <div class="p-6">
-         <div class="flex items-center gap-3 text-indigo-600 font-bold text-2xl tracking-tight">
-             <div class="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center text-white">
+         <div class="flex items-center justify-between">
+             <div class="flex items-center gap-3 text-slate-900 font-bold text-xl tracking-tight">
+                 <div class="w-10 h-10 bg-gradient-to-br from-indigo-500 to-violet-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-indigo-100">
                  <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
                      stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                      <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
                  </svg>
              </div>
-             Training
+             <span>Edu<span class="text-indigo-600">Panel</span></span>
+             </div>
+             <button id="admin-sidebar-close" type="button" class="lg:hidden p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg">
+                 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+             </button>
          </div>
      </div>
      <nav class="flex-1 px-4 space-y-1">
