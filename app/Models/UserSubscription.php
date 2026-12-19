@@ -9,6 +9,12 @@ class UserSubscription extends Model
     //
     protected $guarded = [];
 
+    protected $casts = [
+        'starts_at' => 'datetime',
+        'expires_at' => 'datetime',
+        'status' => 'boolean',
+    ];
+
     public function user()
     {
         return $this->belongsTo(User::class);

@@ -4,6 +4,7 @@ use App\Http\Controllers\AdminDashboardController;
 use App\Http\Controllers\BannerController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\CourseController;
+use App\Http\Controllers\OrderController;
 use App\Http\Controllers\QuestionImportController;
 use App\Http\Controllers\QuestionsController;
 use App\Http\Controllers\QuizTestSeriesController;
@@ -39,4 +40,5 @@ Route::middleware(['auth', 'admin'])
         Route::get('/questions/sample/{type}', [QuestionsController::class, 'downloadSample'])
             ->whereIn('type', ['docx', 'xlsx'])
             ->name('questions.sample');
+        Route::resource('orders', OrderController::class)->only(['index', 'show']);
     });

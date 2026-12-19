@@ -18,4 +18,9 @@ class Quizze extends Model
     {
         return $this->hasOne(quiz_attempts::class, 'quiz_id');
     }
+
+    public function course()
+    {
+        return $this->belongsTo(Course::class, 'course_id', 'id');
+    }
 }

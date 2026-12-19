@@ -60,5 +60,18 @@ class User extends Authenticatable
         return $this->hasOne(UserSubscription::class, 'user_id', 'id')->latest();
     }
 
-  
+    public function orders()
+    {
+        return $this->hasMany(Order::class, 'user_id', 'id')->latest();
+    }
+
+    public function subscriptions()
+    {
+        return $this->hasMany(UserSubscription::class, 'user_id', 'id')->latest();
+    }
+
+    public function quizAttempts()
+    {
+        return $this->hasMany(quiz_attempts::class, 'user_id', 'id')->latest('submitted_at');
+    }
 }
