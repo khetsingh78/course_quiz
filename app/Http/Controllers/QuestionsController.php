@@ -5,9 +5,15 @@ namespace App\Http\Controllers;
 use App\Imports\QuestionsImport;
 use App\Models\options;
 use App\Models\questions;
+use App\Models\Quizze;
+use App\Services\DocxQuestionParser;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Maatwebsite\Excel\Facades\Excel;
+use PhpOffice\PhpWord\IOFactory;
+use PhpOffice\PhpWord\PhpWord;
 
 class QuestionsController extends Controller
 {
@@ -16,12 +22,13 @@ class QuestionsController extends Controller
      */
     public function index(Request $request)
     {
-
         $quiz_id = $request->quiz_id;
-        $questions = questions::with('options')->where('quiz_id', $request->quiz_id)->get();
-        // dd(json_decode($questions));
-        return view('admin.questions.index', compact("questions", 'quiz_id'));
-        // dd($topics);
+        $quiz = $quiz_id ? Quizze::find($quiz_id) : null;
+        $questions = questions::with(['options' => function ($query) {
+            $query->orderBy('option_text');
+        }])->where('quiz_id', $quiz_id)->orderBy('id')->get();
+
+        return view('admin.questions.index', compact('questions', 'quiz_id', 'quiz'));
     }
 
     /**
@@ -37,43 +44,49 @@ class QuestionsController extends Controller
      */
     public function store(Request $request)
     {
-        // dd($request->all());
         try {
             $request->validate([
-                "quiz_id" => 'required',
-                "question" => 'required',
-                // "option1" => 'required',
-                // "option2" => 'required',
-                // "option3" => 'required',
-                // "option4" => 'required',
-                "answear" => 'required',
+                'quiz_id' => 'required|exists:quizzes,id',
+                'question' => 'required|string',
+                'options' => 'required|array|min:2',
+                'answear' => 'required|string',
+                'question_type' => 'nullable|in:mcq,pyq',
+                'marks' => 'nullable|integer|min:1',
+                'explanation' => 'nullable|string',
             ]);
 
-            $question = questions::create([
-                "quiz_id" => $request->quiz_id,
-                "question_text" => $request->question,
-            ]);
-            // dd($question, $request->options);
-            foreach ($request->options as $key => $value) {
-                options::create([
-                    "question_id" => $question->id,
-                    "option_text" => $key,
-                    "option_value" => $value,
-                    "is_correct" => $request->answear == $key ? 1 : 0,
+            DB::transaction(function () use ($request) {
+                $explanation = trim((string) ($request->explanation ?? ''));
+                $isEmptyExplanation = $explanation === '' || $explanation === '<p><br></p>';
+
+                $question = questions::create([
+                    'quiz_id' => $request->quiz_id,
+                    'question_text' => $request->question,
+                    'question_type' => $request->input('question_type', 'mcq'),
+                    'marks' => (int) $request->input('marks', 1),
+                    'explanation' => $isEmptyExplanation ? null : $explanation,
                 ]);
-            }
+
+                foreach ($request->options as $key => $value) {
+                    options::create([
+                        'question_id' => $question->id,
+                        'option_text' => strtoupper($key),
+                        'option_value' => $value,
+                        'is_correct' => strtoupper($request->answear) === strtoupper($key) ? 1 : 0,
+                    ]);
+                }
+            });
 
             return response()->json([
                 'success' => true,
-                'message' => 'Created successfully.'
+                'message' => 'Created successfully.',
             ]);
         } catch (\Throwable $th) {
-            Log::info($th);
+            Log::error('Question store failed: ' . $th->getMessage(), ['trace' => $th->getTraceAsString()]);
             return response()->json([
-                'success' => true,
-                'message' => 'Something went wrong.',
-                'error' => $th->getMessage()
-            ]);
+                'success' => false,
+                'message' => $th->getMessage() ?: 'Something went wrong.',
+            ], 422);
         }
     }
 
@@ -98,42 +111,56 @@ class QuestionsController extends Controller
      */
     public function update(Request $request, questions $question)
     {
-
         try {
             $request->validate([
-                "question_id" => 'required',
-                "question" => 'required',
-                "answear" => 'required',
+                'question_id' => 'required',
+                'question' => 'required|string',
+                'options' => 'required|array|min:2',
+                'answear' => 'required|string',
+                'question_type' => 'nullable|in:mcq,pyq',
+                'marks' => 'nullable|integer|min:1',
+                'explanation' => 'nullable|string',
             ]);
-            // dd($request->all());
-            // dd($question);
-            // $question_id = $question->id;
-            $question->question_text = $request->question;
-            $question->save();
 
-            foreach ($request->options as $key => $value) {
-                $option = Options::where('question_id', $question->id)
-                    ->where('option_text', $key)
-                    ->first();
-                // dd($option);
-                if ($option) {
-                    $option->option_value = $value;
-                    $option->is_correct = $option->option_text == $request->answear ? 1 : 0;
-                    $option->save();
+            DB::transaction(function () use ($request, $question) {
+                $explanation = trim((string) ($request->explanation ?? ''));
+                $isEmptyExplanation = $explanation === '' || $explanation === '<p><br></p>';
+
+                $question->question_text = $request->question;
+                if ($request->filled('question_type')) {
+                    $question->question_type = $request->input('question_type');
                 }
-            }
+                if ($request->filled('marks')) {
+                    $question->marks = (int) $request->input('marks');
+                }
+                $question->explanation = $isEmptyExplanation ? null : $explanation;
+                $question->save();
+
+                foreach ($request->options as $key => $value) {
+                    $letter = strtoupper($key);
+                    options::updateOrCreate(
+                        [
+                            'question_id' => $question->id,
+                            'option_text' => $letter,
+                        ],
+                        [
+                            'option_value' => $value,
+                            'is_correct' => strtoupper($request->answear) === $letter ? 1 : 0,
+                        ]
+                    );
+                }
+            });
 
             return response()->json([
                 'success' => true,
-                'message' => 'Updated successfully.'
+                'message' => 'Updated successfully.',
             ]);
         } catch (\Throwable $th) {
-            Log::info($th);
+            Log::error('Question update failed: ' . $th->getMessage(), ['trace' => $th->getTraceAsString()]);
             return response()->json([
                 'success' => false,
-                'message' => 'Something went wrong.',
-                'error' => $th->getMessage()
-            ]);
+                'message' => $th->getMessage() ?: 'Something went wrong.',
+            ], 422);
         }
     }
 
@@ -142,32 +169,176 @@ class QuestionsController extends Controller
      */
     public function destroy(questions $question)
     {
-        // dd($id);
         try {
             $question->delete();
             return response()->json([
                 'success' => true,
-                'message' => 'Deleted successfully.'
+                'message' => 'Deleted successfully.',
             ]);
         } catch (\Throwable $th) {
-            Log::info($th);
+            Log::error('Question delete failed: ' . $th->getMessage());
             return response()->json([
                 'success' => false,
-                'message' => 'Something went wrong.'
-            ]);
+                'message' => 'Something went wrong.',
+            ], 500);
         }
     }
 
-    public function import(Request $request)
+    /**
+     * Bulk import questions from a .docx or .xlsx file.
+     */
+    public function import(Request $request, DocxQuestionParser $docxParser)
     {
         $request->validate([
-            'quiz_file' => 'required|mimes:xlsx'
+            'quiz_id' => 'required|exists:quizzes,id',
+            'quiz_file' => 'required|file|mimes:docx,xlsx|max:51200', // up to 50MB for image-heavy docx
+            'question_type' => 'nullable|in:mcq,pyq',
+            'marks' => 'nullable|integer|min:1',
         ]);
 
-        Excel::import(
-            new QuestionsImport($request->input('quiz_id')),
-            $request->file('quiz_file')
-        );
-        return back()->with('success', 'imported successfully.');
+        $quizId = (int) $request->input('quiz_id');
+        $defaultType = $request->input('question_type', 'mcq');
+        $defaultMarks = (int) $request->input('marks', 1);
+        $file = $request->file('quiz_file');
+        $ext = strtolower($file->getClientOriginalExtension());
+
+        try {
+            if ($ext === 'docx') {
+                $result = $docxParser->parseAndStoreImages(
+                    $file->getPathname(),
+                    $quizId,
+                    $defaultType,
+                    $defaultMarks
+                );
+
+                if (empty($result['questions'])) {
+                    $detail = !empty($result['errors'])
+                        ? implode(' ', array_slice($result['errors'], 0, 5))
+                        : 'No {QUESTION BEGINS} ... {QUESTION ENDS} blocks were found in the document.';
+
+                    return back()
+                        ->with('error', 'No questions were imported. ' . $detail)
+                        ->with('import_errors', $result['errors'])
+                        ->with('import_warnings', $result['warnings']);
+                }
+
+                DB::transaction(function () use ($quizId, $result) {
+                    foreach ($result['questions'] as $qData) {
+                        $question = questions::create([
+                            'quiz_id' => $quizId,
+                            'question_text' => $qData['question_text'],
+                            'question_type' => $qData['question_type'],
+                            'marks' => $qData['marks'],
+                            'explanation' => $qData['explanation'],
+                        ]);
+
+                        foreach ($qData['options'] as $letter => $optHtml) {
+                            options::create([
+                                'question_id' => $question->id,
+                                'option_text' => $letter,
+                                'option_value' => $optHtml,
+                                'is_correct' => in_array($letter, $qData['correct_answers'], true) ? 1 : 0,
+                            ]);
+                        }
+                    }
+                });
+
+                $count = count($result['questions']);
+                $imageNote = $result['images_saved'] > 0
+                    ? " ({$result['images_saved']} image(s) extracted)"
+                    : '';
+                $skippedNote = !empty($result['errors'])
+                    ? ', ' . count($result['errors']) . ' skipped'
+                    : '';
+
+                $redirect = back()->with('success', "Imported {$count} question(s) successfully{$imageNote}{$skippedNote}.");
+
+                if (!empty($result['errors'])) {
+                    $redirect->with('import_errors', $result['errors']);
+                }
+                if (!empty($result['warnings'])) {
+                    $redirect->with('import_warnings', $result['warnings']);
+                }
+
+                return $redirect;
+            }
+
+            // Excel (.xlsx) import
+            $import = new QuestionsImport($quizId, $defaultType, $defaultMarks);
+            Excel::import($import, $file);
+
+            if ($import->importedCount === 0) {
+                return back()
+                    ->with('error', 'No valid rows were imported from the Excel file.')
+                    ->with('import_errors', $import->errors);
+            }
+
+            $skippedNote = !empty($import->errors)
+                ? ', ' . count($import->errors) . ' row(s) skipped'
+                : '';
+
+            $redirect = back()->with('success', "Imported {$import->importedCount} question(s) successfully{$skippedNote}.");
+            if (!empty($import->errors)) {
+                $redirect->with('import_errors', $import->errors);
+            }
+
+            return $redirect;
+        } catch (\Throwable $th) {
+            Log::error('Bulk question import failed: ' . $th->getMessage(), ['trace' => $th->getTraceAsString()]);
+            return back()->with('error', 'Import failed: ' . $th->getMessage());
+        }
+    }
+
+    /**
+     * Download sample import template (.docx or .xlsx).
+     */
+    public function downloadSample(string $type)
+    {
+        if ($type === 'xlsx') {
+            $path = 'sample-files/question_upload.xlsx';
+            if (!Storage::disk('public')->exists($path)) {
+                abort(404, 'Sample Excel file not found.');
+            }
+            return Storage::disk('public')->download($path, 'question_upload_sample.xlsx');
+        }
+
+        if ($type === 'docx') {
+            $phpWord = new PhpWord();
+            $section = $phpWord->addSection();
+
+            $sampleLines = [
+                '{QUESTION BEGINS}',
+                '{QUESTION TEXT} This is sample question text. You need to replace it with your question text. You can directly copy paste images in the question or options.',
+                '{OPTION 1} This is sample option text.',
+                '{OPTION 2} This is second option text.',
+                '{OPTION 3} You can even use images in these options',
+                '{OPTION 4} D',
+                '{RIGHT ANSWER} 2',
+                '{EXPLANATION} No explanation available',
+                '{QUESTION ENDS}',
+                '',
+                '{QUESTION BEGINS}',
+                '{QUESTION TEXT} Which of the following is the chemical formula of water?',
+                '{OPTION 1} CO2',
+                '{OPTION 2} H2O',
+                '{OPTION 3} O2',
+                '{OPTION 4} NaCl',
+                '{RIGHT ANSWER} 2',
+                '{EXPLANATION} Water is made of two hydrogen atoms and one oxygen atom (H2O).',
+                '{QUESTION ENDS}',
+            ];
+
+            foreach ($sampleLines as $line) {
+                $section->addText($line);
+            }
+
+            $tempFile = tempnam(sys_get_temp_dir(), 'sample_docx_') . '.docx';
+            $writer = IOFactory::createWriter($phpWord, 'Word2007');
+            $writer->save($tempFile);
+
+            return response()->download($tempFile, 'question_upload_sample.docx')->deleteFileAfterSend(true);
+        }
+
+        abort(404);
     }
 }
