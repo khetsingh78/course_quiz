@@ -36,5 +36,7 @@ Route::middleware(['auth', 'admin'])
         Route::resource('questions', QuestionsController::class);
         Route::post('/questions/import', [QuestionsController::class, 'import'])
             ->name('questions.import');
-        // Route::post('/questions/import-docx', [QuestionImportController::class, 'import']);
+        Route::get('/questions/sample/{type}', [QuestionsController::class, 'downloadSample'])
+            ->whereIn('type', ['docx', 'xlsx'])
+            ->name('questions.sample');
     });
