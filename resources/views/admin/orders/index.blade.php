@@ -8,6 +8,10 @@
             <p class="text-xs text-slate-500">All course and test series orders. Click any row to view full payment & student details.</p>
         </div>
         <form method="GET" action="{{ route('admin.orders.index') }}" class="flex items-center gap-2 shrink-0">
+            <a href="{{ route('admin.orders.export', request()->only(['search', 'status', 'type'])) }}"
+                class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-lg transition-colors whitespace-nowrap">
+                Export Orders
+            </a>
             @if (request('status'))
                 <input type="hidden" name="status" value="{{ request('status') }}">
             @endif
