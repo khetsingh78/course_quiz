@@ -1,6 +1,9 @@
 @extends('admin/layout/app')
 @section('title', 'Students List')
 
+@push('css')
+    <link rel="stylesheet" href="https://cdn.datatables.net/2.3.4/css/dataTables.dataTables.min.css">
+@endpush
 
 @section('header')
     <header class="h-20 bg-white border-b border-slate-200 flex items-center justify-between px-8 shrink-0">
@@ -54,7 +57,7 @@
                 @endforeach
             </div>
             <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <table class="w-full text-left border-collapse">
+                <table id="users-table" data-url="{{ route('admin.users.data') }}" class="w-full text-left border-collapse">
                     <thead>
                         <tr
                             class="text-xs font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-100 bg-slate-50/50">
@@ -68,75 +71,6 @@
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
-
-                        @forelse ($user ?? [] as $item)
-                            @php
-                                $viewUrl = '' /* route('admin.users.show', $item->id) */;
-                            @endphp
-                            <tr onclick="window.location='{{ $viewUrl }}'"
-                                class="hover:bg-indigo-50/40 transition-colors group cursor-pointer">
-                                <td class="px-6 py-4">
-                                    <div class="flex items-center gap-3">
-                                        <img src="https://api.dicebear.com/7.x/avataaars/svg?seed={{ urlencode($item->name ?? 'User') }}"
-                                            alt="{{ $item->name }}"
-                                            class="w-10 h-10 rounded-full bg-indigo-50 border border-slate-100">
-                                        <div>
-                                            <span class="font-semibold text-slate-900 group-hover:text-indigo-700 transition-colors block">
-                                                {{ $item->name ?? 'N/A' }}
-                                            </span>
-                                            @if (($item->role ?? 'user') === 'admin')
-                                                <span class="text-[10px] font-bold uppercase tracking-wider text-indigo-600">Admin</span>
-                                            @endif
-                                        </div>
-                                    </div>
-                                </td>
-                                <td class="px-6 py-4 text-sm text-slate-600">{{ $item->email ?? 'N/A' }}</td>
-                                <td class="px-6 py-4 text-sm text-slate-600">{{ $item->phone ?? 'N/A' }}</td>
-                                <td class="px-6 py-4 text-sm">
-                                    @if (($item->orders_count ?? 0) > 0 || ($item->subscriptions_count ?? 0) > 0)
-                                        <div class="flex flex-wrap items-center gap-1.5">
-                                            @if (($item->orders_count ?? 0) > 0)
-                                                <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-50 text-indigo-700">
-                                                    {{ $item->paid_orders_count }}/{{ $item->orders_count }} paid
-                                                </span>
-                                            @endif
-                                            @if (($item->subscriptions_count ?? 0) > 0)
-                                                <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-700">
-                                                    {{ $item->subscriptions_count }} sub
-                                                </span>
-                                            @endif
-                                        </div>
-                                    @else
-                                        <span class="text-xs text-slate-400">No orders</span>
-                                    @endif
-                                </td>
-                                <td class="px-6 py-4 text-sm text-slate-600">{{ $item->created_at?->format('d M Y') ?? 'N/A' }}</td>
-                                <td class="px-6 py-4">
-                                    <span
-                                        class="px-2 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-700">Active</span>
-                                </td>
-                                {{-- <td class="px-6 py-4 text-right" onclick="event.stopPropagation()">
-                                    <a href="{{ $viewUrl }}"
-                                        title="View student orders & details"
-                                        class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-600 hover:text-white rounded-lg transition-all">
-                                        <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15"
-                                            viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                                            stroke-linecap="round" stroke-linejoin="round">
-                                            <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
-                                            <circle cx="12" cy="12" r="3" />
-                                        </svg>
-                                        View
-                                    </a>
-                                </td> --}}
-                            </tr>
-                        @empty
-                            <tr>
-                                <td colspan="7" class="px-6 py-12 text-center text-sm text-slate-500">
-                                    No students found{{ request('search') ? ' matching "' . request('search') . '"' : '' }}.
-                                </td>
-                            </tr>
-                        @endforelse
-
                     </tbody>
                 </table>
             </div>
@@ -144,3 +78,37 @@
     </div>
 
 @endsection
+
+@push('script')
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.datatables.net/2.3.4/js/dataTables.min.js"></script>
+    <script>
+        new DataTable('#users-table', {
+            processing: true,
+            serverSide: true,
+            searching: false,
+            pageLength: 20,
+            lengthMenu: [10, 20, 50, 100],
+            order: [[4, 'desc']],
+            ajax: {
+                url: document.getElementById('users-table').dataset.url,
+                data: function (data) {
+                    data.user_search = @json(request('search'));
+                    data.purchase_status = @json(request('purchase_status'));
+                }
+            },
+            columns: [
+                { data: 'name', name: 'name', orderable: false },
+                { data: 'email', name: 'users.email' },
+                { data: 'phone', name: 'users.phone' },
+                { data: 'orders', name: 'orders', orderable: false, searchable: false },
+                { data: 'created_at', name: 'users.created_at' },
+                { data: 'status', name: 'status', orderable: false, searchable: false }
+            ],
+            language: {
+                emptyTable: 'No students found matching the selected filters.',
+                zeroRecords: 'No students found matching the selected filters.'
+            }
+        });
+    </script>
+@endpush
