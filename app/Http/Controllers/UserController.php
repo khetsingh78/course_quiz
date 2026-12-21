@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Maatwebsite\Excel\Facades\Excel;
+use Yajra\DataTables\Facades\DataTables;
 
 class UserController extends Controller
 {
@@ -15,11 +16,45 @@ class UserController extends Controller
      */
     public function index(Request $request)
     {
-        $user = $this->filteredUsersQuery($request)
-            ->latest()
-            ->get();
+        return view('admin.user.index');
+    }
 
-        return view('admin.user.index', compact('user'));
+    public function data(Request $request)
+    {
+        return DataTables::eloquent($this->filteredUsersQuery($request))
+            ->addColumn('name', function (User $user) {
+                $name = e($user->name ?? 'N/A');
+                $seed = e(urlencode($user->name ?? 'User'));
+                $adminBadge = ($user->role ?? 'user') === 'admin'
+                    ? '<span class="text-[10px] font-bold uppercase tracking-wider text-indigo-600">Admin</span>'
+                    : '';
+
+                return '<div class="flex items-center gap-3">
+                    <img src="https://api.dicebear.com/7.x/avataaars/svg?seed='.$seed.'" alt="'.$name.'" class="w-10 h-10 rounded-full bg-indigo-50 border border-slate-100">
+                    <div><span class="font-semibold text-slate-900 block">'.$name.'</span>'.$adminBadge.'</div>
+                </div>';
+            })
+            ->addColumn('orders', function (User $user) {
+                $badges = '';
+                if ($user->orders_count > 0) {
+                    $badges .= '<span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-50 text-indigo-700">'
+                        .$user->paid_orders_count.'/'.$user->orders_count.' paid</span>';
+                }
+                if ($user->subscriptions_count > 0) {
+                    $badges .= '<span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-700">'
+                        .$user->subscriptions_count.' sub</span>';
+                }
+
+                return $badges !== ''
+                    ? '<div class="flex flex-wrap items-center gap-1.5">'.$badges.'</div>'
+                    : '<span class="text-xs text-slate-400">No orders</span>';
+            })
+            ->editColumn('email', fn (User $user) => $user->email ?? 'N/A')
+            ->editColumn('phone', fn (User $user) => $user->phone ?? 'N/A')
+            ->editColumn('created_at', fn (User $user) => $user->created_at?->format('d M Y') ?? 'N/A')
+            ->addColumn('status', fn () => '<span class="px-2 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-700">Active</span>')
+            ->rawColumns(['name', 'orders', 'status'])
+            ->toJson();
     }
 
     private function filteredUsersQuery(Request $request): Builder
@@ -36,12 +71,12 @@ class UserController extends Controller
                 },
             ]);
 
-        if ($request->filled('search')) {
-            $search = $request->search;
+        $search = $request->input('user_search', $request->input('search'));
+        if (is_string($search) && trim($search) !== '') {
             $query->where(function ($query) use ($search) {
-                $query->where('name', 'like', '%' . $search . '%')
-                    ->orWhere('email', 'like', '%' . $search . '%')
-                    ->orWhere('phone', 'like', '%' . $search . '%');
+                $query->where('name', 'like', '%'.$search.'%')
+                    ->orWhere('email', 'like', '%'.$search.'%')
+                    ->orWhere('phone', 'like', '%'.$search.'%');
             });
         }
 

@@ -19,6 +19,8 @@ Route::middleware(['auth', 'admin'])
     ->name('admin.')
     ->group(function () {
         Route::get('/', [AdminDashboardController::class, 'index'])->name('dashboard');
+        Route::get('/users/data', [UserController::class, 'data'])
+            ->name('users.data');
         Route::get('/users/export', [UserController::class, 'export'])
             ->name('users.export');
         Route::resource('users', UserController::class);
