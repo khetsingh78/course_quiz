@@ -21,7 +21,6 @@ class UsersExport implements FromQuery, WithHeadings, WithMapping
     public function headings(): array
     {
         return [
-            'ID',
             'Name',
             'Email',
             'Phone',
@@ -37,7 +36,6 @@ class UsersExport implements FromQuery, WithHeadings, WithMapping
         $orderCount = $user->orders_count;
 
         return [
-            $user->id,
             $user->name,
             $user->email,
             $user->phone,
