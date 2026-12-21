@@ -2,25 +2,20 @@
 
 namespace App\Exports;
 
-use App\Models\User;
-use Maatwebsite\Excel\Concerns\FromCollection;
+use Illuminate\Database\Eloquent\Builder;
+use Maatwebsite\Excel\Concerns\FromQuery;
 use Maatwebsite\Excel\Concerns\WithHeadings;
+use Maatwebsite\Excel\Concerns\WithMapping;
 
-class UsersExport implements FromCollection, WithHeadings
+class UsersExport implements FromQuery, WithHeadings, WithMapping
 {
-    /**
-     * @return \Illuminate\Support\Collection
-     */
-    public function collection()
+    public function __construct(private Builder $users)
     {
-        return User::select(
-            'id',
-            'name',
-            'email',
-            'phone',
-            'gender',
-            'created_at'
-        )->get();
+    }
+
+    public function query(): Builder
+    {
+        return $this->users->latest();
     }
 
     public function headings(): array
@@ -29,9 +24,27 @@ class UsersExport implements FromCollection, WithHeadings
             'ID',
             'Name',
             'Email',
-            "Phone",
-            "Gender",
-            'Created At'
+            'Phone',
+            'Gender',
+            'Orders',
+            'Subscriptions',
+            'Created At',
+        ];
+    }
+
+    public function map($user): array
+    {
+        $orderCount = $user->orders_count;
+
+        return [
+            $user->id,
+            $user->name,
+            $user->email,
+            $user->phone,
+            $user->gender,
+            $orderCount > 0 ? "{$user->paid_orders_count}/{$orderCount} paid" : 'No orders',
+            $user->subscriptions_count,
+            $user->created_at,
         ];
     }
 }

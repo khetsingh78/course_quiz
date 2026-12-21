@@ -170,7 +170,7 @@
                     <div class="flex items-center justify-center gap-3 pt-2">
                         <button type="button" onclick="openQuestionModalImport()"
                             class="px-5 py-2.5 bg-emerald-600 text-white text-sm font-semibold rounded-xl hover:bg-emerald-700 transition-all">
-                            Upload .docx / .xlsx File
+                            Upload .docx {{-- / .xlsx File --}}
                         </button>
                         <button type="button" onclick="openQuestionModal()"
                             class="px-5 py-2.5 bg-indigo-50 text-indigo-700 text-sm font-semibold rounded-xl hover:bg-indigo-100 transition-all">
@@ -461,7 +461,7 @@
             <div class="p-6 border-b border-slate-100 flex items-center justify-between shrink-0">
                 <div>
                     <h3 class="text-xl font-bold text-slate-900">Bulk Import Questions</h3>
-                    <p class="text-xs text-slate-500 mt-0.5">Upload 100+ questions from a Word (<code>.docx</code>) file with images or Excel (<code>.xlsx</code>).</p>
+                    <p class="text-xs text-slate-500 mt-0.5">Upload 100+ questions from a Word (<code>.docx</code>) file with images {{-- or Excel (<code>.xlsx</code>). --}}</p>
                 </div>
                 <button type="button" onclick="closeQuestionModalImport()"
                     class="p-2 hover:bg-slate-100 rounded-full transition-all text-slate-500">
@@ -497,7 +497,7 @@
 
                     <label for="quiz_file_input"
                         class="block border-2 border-dashed border-slate-300 hover:border-indigo-400 rounded-2xl p-6 text-center cursor-pointer transition-colors bg-slate-50/70">
-                        <input id="quiz_file_input" type="file" name="quiz_file" accept=".docx,.xlsx" required
+                        <input id="quiz_file_input" type="file" name="quiz_file" accept=".docx" required
                             class="hidden" onchange="updateSelectedFileName(this)">
                         <div class="w-12 h-12 mx-auto rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center mb-3">
                             <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24"
@@ -508,7 +508,7 @@
                                 <line x1="12" x2="12" y1="3" y2="15" />
                             </svg>
                         </div>
-                        <p class="text-sm font-semibold text-slate-800" id="selectedFileName">Click to choose .docx or .xlsx file</p>
+                        <p class="text-sm font-semibold text-slate-800" id="selectedFileName">Click to choose .docx {{-- or .xlsx file --}}</p>
                         <p class="text-xs text-slate-500 mt-1">Supports embedded images in questions, options, and explanations (max 50MB)</p>
                     </label>
 
@@ -540,10 +540,10 @@
                             class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-semibold text-xs transition-colors">
                             Sample Word (.docx)
                         </a>
-                        <a href="{{ route('admin.questions.sample', 'xlsx') }}"
+                        {{-- <a href="{{ route('admin.questions.sample', 'xlsx') }}"
                             class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-semibold text-xs transition-colors">
                             Sample Excel (.xlsx)
-                        </a>
+                        </a> --}}
                     </div>
                 </div>
 
