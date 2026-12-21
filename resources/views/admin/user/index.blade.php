@@ -46,7 +46,7 @@
                             <th class="px-6 py-4">Orders</th>
                             <th class="px-6 py-4">Join Date</th>
                             <th class="px-6 py-4">Status</th>
-                            <th class="px-6 py-4 text-right">Actions</th>
+                            {{-- <th class="px-6 py-4 text-right">Actions</th> --}}
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
@@ -97,7 +97,7 @@
                                     <span
                                         class="px-2 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-700">Active</span>
                                 </td>
-                                <td class="px-6 py-4 text-right" onclick="event.stopPropagation()">
+                                {{-- <td class="px-6 py-4 text-right" onclick="event.stopPropagation()">
                                     <a href="{{ $viewUrl }}"
                                         title="View student orders & details"
                                         class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-600 hover:text-white rounded-lg transition-all">
@@ -109,7 +109,7 @@
                                         </svg>
                                         View
                                     </a>
-                                </td>
+                                </td> --}}
                             </tr>
                         @empty
                             <tr>
