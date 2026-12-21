@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Exports\UsersExport;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Maatwebsite\Excel\Facades\Excel;
 
@@ -14,27 +15,53 @@ class UserController extends Controller
      */
     public function index(Request $request)
     {
-        $user = User::query()
+        $user = $this->filteredUsersQuery($request)
+            ->latest()
+            ->get();
+
+        return view('admin.user.index', compact('user'));
+    }
+
+    private function filteredUsersQuery(Request $request): Builder
+    {
+        $query = User::query()
             ->withCount([
                 'orders',
                 'orders as paid_orders_count' => function ($query) {
                     $query->where('payment_status', 'paid');
                 },
                 'subscriptions',
+                'subscriptions as paid_subscriptions_count' => function ($query) {
+                    $query->where('payment_status', 'paid');
+                },
             ]);
 
         if ($request->filled('search')) {
             $search = $request->search;
-            $user->where(function ($query) use ($search) {
+            $query->where(function ($query) use ($search) {
                 $query->where('name', 'like', '%' . $search . '%')
                     ->orWhere('email', 'like', '%' . $search . '%')
                     ->orWhere('phone', 'like', '%' . $search . '%');
             });
         }
 
-        $user = $user->latest()->get();
+        if ($request->input('purchase_status') === 'paid') {
+            $query->where(function ($query) {
+                $query->whereHas('orders', function ($orders) {
+                    $orders->where('payment_status', 'paid');
+                })->orWhereHas('subscriptions', function ($subscriptions) {
+                    $subscriptions->where('payment_status', 'paid');
+                });
+            });
+        } elseif ($request->input('purchase_status') === 'unpaid') {
+            $query->whereDoesntHave('orders', function ($orders) {
+                $orders->where('payment_status', 'paid');
+            })->whereDoesntHave('subscriptions', function ($subscriptions) {
+                $subscriptions->where('payment_status', 'paid');
+            });
+        }
 
-        return view('admin.user.index', compact('user'));
+        return $query;
     }
 
     /**
@@ -126,9 +153,8 @@ class UserController extends Controller
         //
     }
 
-    public function export()
+    public function export(Request $request)
     {
-        // dd('click');
-        return Excel::download(new UsersExport, 'users.xlsx');
+        return Excel::download(new UsersExport($this->filteredUsersQuery($request)), 'users.xlsx');
     }
 }

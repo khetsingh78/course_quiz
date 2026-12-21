@@ -9,7 +9,7 @@
             <p class="text-xs text-slate-500">Click any student row or View button to inspect orders, payments, and status.</p>
         </div>
         <div class="flex items-center gap-4">
-            <a href="{{ route('admin.users.export') }}"
+            <a href="{{ route('admin.users.export', request()->only(['search', 'purchase_status'])) }}"
                 class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-lg transition-colors">
                 Export Users
             </a>
@@ -21,6 +21,9 @@
                     <path d="m21 21-4.3-4.3" />
                 </svg>
                 <form method="GET" action="{{ route('admin.users.index') }}">
+                    @if (request('purchase_status'))
+                        <input type="hidden" name="purchase_status" value="{{ request('purchase_status') }}">
+                    @endif
                     <input type="text" name="search" value="{{ request('search') }}"
                         placeholder="Search name, email, phone..."
                         class="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
@@ -35,6 +38,21 @@
 
     <div class="flex-1 overflow-y-auto p-8">
         <div class="max-w-7xl mx-auto">
+            <div class="flex flex-wrap items-center gap-1.5 mb-4">
+                @foreach (['' => 'All Customers', 'paid' => 'Paid Customers', 'unpaid' => 'Unpaid Customers'] as $value => $label)
+                    @php
+                        $isActive = request('purchase_status', '') === $value;
+                        $url = route('admin.users.index', array_filter([
+                            'search' => request('search'),
+                            'purchase_status' => $value !== '' ? $value : null,
+                        ]));
+                    @endphp
+                    <a href="{{ $url }}"
+                        class="px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all {{ $isActive ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50' }}">
+                        {{ $label }}
+                    </a>
+                @endforeach
+            </div>
             <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                 <table class="w-full text-left border-collapse">
                     <thead>
