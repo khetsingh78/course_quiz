@@ -6,6 +6,7 @@ use App\Exports\UsersExport;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\URL;
 use Maatwebsite\Excel\Facades\Excel;
 use Yajra\DataTables\Facades\DataTables;
 
@@ -24,13 +25,13 @@ class UserController extends Controller
         return DataTables::eloquent($this->filteredUsersQuery($request))
             ->addColumn('name', function (User $user) {
                 $name = e($user->name ?? 'N/A');
-                $seed = e(urlencode($user->name ?? 'User'));
+                $seed = URL::asset($user->avatar ?? asset('avatar.png'));
                 $adminBadge = ($user->role ?? 'user') === 'admin'
                     ? '<span class="text-[10px] font-bold uppercase tracking-wider text-indigo-600">Admin</span>'
                     : '';
 
                 return '<div class="flex items-center gap-3">
-                    <img src="https://api.dicebear.com/7.x/avataaars/svg?seed='.$seed.'" alt="'.$name.'" class="w-10 h-10 rounded-full bg-indigo-50 border border-slate-100">
+                    <img src="'.$seed.'" alt="'.$name.'" class="w-10 h-10 rounded-full bg-indigo-50 border border-slate-100">
                     <div><span class="font-semibold text-slate-900 block">'.$name.'</span>'.$adminBadge.'</div>
                 </div>';
             })

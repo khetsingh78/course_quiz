@@ -9,7 +9,8 @@
     <header class="h-20 bg-white border-b border-slate-200 flex items-center justify-between px-8 shrink-0">
         <div>
             <h2 class="text-xl font-bold">Students List</h2>
-            <p class="text-xs text-slate-500">Click any student row or View button to inspect orders, payments, and status.</p>
+            <p class="text-xs text-slate-500">Click any student row or View button to inspect orders, payments, and status.
+            </p>
         </div>
         <div class="flex items-center gap-4">
             <a href="{{ route('admin.users.export', request()->only(['search', 'purchase_status'])) }}"
@@ -45,10 +46,13 @@
                 @foreach (['' => 'All Customers', 'paid' => 'Paid Customers', 'unpaid' => 'Unpaid Customers'] as $value => $label)
                     @php
                         $isActive = request('purchase_status', '') === $value;
-                        $url = route('admin.users.index', array_filter([
-                            'search' => request('search'),
-                            'purchase_status' => $value !== '' ? $value : null,
-                        ]));
+                        $url = route(
+                            'admin.users.index',
+                            array_filter([
+                                'search' => request('search'),
+                                'purchase_status' => $value !== '' ? $value : null,
+                            ]),
+                        );
                     @endphp
                     <a href="{{ $url }}"
                         class="px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all {{ $isActive ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50' }}">
@@ -89,21 +93,45 @@
             searching: false,
             pageLength: 20,
             lengthMenu: [10, 20, 50, 100],
-            order: [[4, 'desc']],
+            order: [
+                [4, 'desc']
+            ],
             ajax: {
                 url: document.getElementById('users-table').dataset.url,
-                data: function (data) {
+                data: function(data) {
                     data.user_search = @json(request('search'));
                     data.purchase_status = @json(request('purchase_status'));
                 }
             },
-            columns: [
-                { data: 'name', name: 'name', orderable: false },
-                { data: 'email', name: 'users.email' },
-                { data: 'phone', name: 'users.phone' },
-                { data: 'orders', name: 'orders', orderable: false, searchable: false },
-                { data: 'created_at', name: 'users.created_at' },
-                { data: 'status', name: 'status', orderable: false, searchable: false }
+            columns: [{
+                    data: 'name',
+                    name: 'name',
+                    orderable: false
+                },
+                {
+                    data: 'email',
+                    name: 'users.email'
+                },
+                {
+                    data: 'phone',
+                    name: 'users.phone'
+                },
+                {
+                    data: 'orders',
+                    name: 'orders',
+                    orderable: false,
+                    searchable: false
+                },
+                {
+                    data: 'created_at',
+                    name: 'users.created_at'
+                },
+                {
+                    data: 'status',
+                    name: 'status',
+                    orderable: false,
+                    searchable: false
+                }
             ],
             language: {
                 emptyTable: 'No students found matching the selected filters.',
