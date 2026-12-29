@@ -74,7 +74,9 @@ class QuizTestSeriesController extends Controller
      */
     public function show(Course $course, $id)
     {
-        $course =  $course->with('category', 'quizzes')->find($id);
+        $course = $course->with(['category', 'quizzes' => function ($query) {
+            $query->withCount('questions');
+        }])->find($id);
         // dd(json_decode($course));
         return view('admin.testseries.show', compact('course'));
     }

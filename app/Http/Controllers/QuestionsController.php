@@ -11,6 +11,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Facades\Excel;
 use PhpOffice\PhpWord\IOFactory;
 use PhpOffice\PhpWord\PhpWord;
@@ -56,22 +58,33 @@ class QuestionsController extends Controller
             ]);
 
             DB::transaction(function () use ($request) {
+                $quizId = (int) $request->quiz_id;
+                $quiz = Quizze::whereKey($quizId)->lockForUpdate()->firstOrFail();
+                if ($quiz->total_questions !== null && $quiz->total_questions > 0) {
+                    $currentCount = questions::where('quiz_id', $quizId)->count();
+                    if ($currentCount >= $quiz->total_questions) {
+                        throw new \RuntimeException("Question limit reached ({$currentCount}/{$quiz->total_questions}). Cannot add more questions to this test.");
+                    }
+                }
+
+                $questionText = $this->extractBase64Images($request->question, $quizId);
                 $explanation = trim((string) ($request->explanation ?? ''));
                 $isEmptyExplanation = $explanation === '' || $explanation === '<p><br></p>';
+                $explanation = $isEmptyExplanation ? null : $this->extractBase64Images($explanation, $quizId);
 
                 $question = questions::create([
-                    'quiz_id' => $request->quiz_id,
-                    'question_text' => $request->question,
+                    'quiz_id' => $quizId,
+                    'question_text' => $questionText,
                     'question_type' => $request->input('question_type', 'mcq'),
                     'marks' => (int) $request->input('marks', 1),
-                    'explanation' => $isEmptyExplanation ? null : $explanation,
+                    'explanation' => $explanation,
                 ]);
 
                 foreach ($request->options as $key => $value) {
                     options::create([
                         'question_id' => $question->id,
                         'option_text' => strtoupper($key),
-                        'option_value' => $value,
+                        'option_value' => $this->extractBase64Images((string) $value, $quizId),
                         'is_correct' => strtoupper($request->answear) === strtoupper($key) ? 1 : 0,
                     ]);
                 }
@@ -123,17 +136,20 @@ class QuestionsController extends Controller
             ]);
 
             DB::transaction(function () use ($request, $question) {
+                $quizId = (int) ($question->quiz_id ?: $request->input('quiz_id', 0));
+                $questionText = $this->extractBase64Images($request->question, $quizId);
                 $explanation = trim((string) ($request->explanation ?? ''));
                 $isEmptyExplanation = $explanation === '' || $explanation === '<p><br></p>';
+                $explanation = $isEmptyExplanation ? null : $this->extractBase64Images($explanation, $quizId);
 
-                $question->question_text = $request->question;
+                $question->question_text = $questionText;
                 if ($request->filled('question_type')) {
                     $question->question_type = $request->input('question_type');
                 }
                 if ($request->filled('marks')) {
                     $question->marks = (int) $request->input('marks');
                 }
-                $question->explanation = $isEmptyExplanation ? null : $explanation;
+                $question->explanation = $explanation;
                 $question->save();
 
                 foreach ($request->options as $key => $value) {
@@ -144,7 +160,7 @@ class QuestionsController extends Controller
                             'option_text' => $letter,
                         ],
                         [
-                            'option_value' => $value,
+                            'option_value' => $this->extractBase64Images((string) $value, $quizId),
                             'is_correct' => strtoupper($request->answear) === $letter ? 1 : 0,
                         ]
                     );
@@ -185,6 +201,93 @@ class QuestionsController extends Controller
     }
 
     /**
+     * Upload a single image from the question rich-text editor and return its public URL.
+     */
+    public function uploadImage(Request $request)
+    {
+        try {
+            $request->validate([
+                'image' => 'required|image|mimes:jpeg,jpg,png,gif,webp|max:5120',
+                'quiz_id' => 'nullable|integer|exists:quizzes,id',
+            ]);
+
+            $file = $request->file('image');
+            $quizId = (int) $request->input('quiz_id', 0);
+            $folder = $quizId > 0 ? 'question-images/quiz-' . $quizId : 'question-images/general';
+            $ext = strtolower($file->guessExtension() ?: $file->getClientOriginalExtension() ?: 'png');
+            if ($ext === 'jpeg') {
+                $ext = 'jpg';
+            }
+
+            $filename = Str::uuid()->toString() . '.' . $ext;
+            $relativePath = $file->storeAs($folder, $filename, 'public');
+
+            return response()->json([
+                'success' => true,
+                'url' => asset('storage/' . $relativePath),
+            ]);
+        } catch (ValidationException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->validator->errors()->first(),
+            ], 422);
+        } catch (\Throwable $th) {
+            Log::error('Question image upload failed: ' . $th->getMessage(), ['trace' => $th->getTraceAsString()]);
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to upload image. Please try again.',
+            ], 500);
+        }
+    }
+
+    /**
+     * Convert any inline base64 data-URI images inside HTML to stored public URLs.
+     */
+    private function extractBase64Images(string $html, int $quizId = 0): string
+    {
+        if (!str_contains($html, 'data:image/')) {
+            return $html;
+        }
+
+        $folder = $quizId > 0 ? 'question-images/quiz-' . $quizId : 'question-images/general';
+        $maxBytes = 5 * 1024 * 1024;
+        $extMap = [
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'image/gif' => 'gif',
+            'image/webp' => 'webp',
+        ];
+
+        $pattern = '/(<img\b[^>]*\bsrc\s*=\s*)(["\'])data:image\/([a-zA-Z0-9.+-]+);base64,([^"\']+)\2/i';
+
+        return preg_replace_callback($pattern, function (array $matches) use ($folder, $maxBytes, $extMap) {
+            $prefix = $matches[1];
+            $quote = $matches[2];
+            $rawBase64 = preg_replace('/\s+/', '', $matches[4]) ?? $matches[4];
+
+            $binary = base64_decode($rawBase64, true);
+            if ($binary === false || $binary === '') {
+                throw new \InvalidArgumentException('One of the pasted images is invalid or corrupted.');
+            }
+
+            if (strlen($binary) > $maxBytes) {
+                throw new \InvalidArgumentException('Embedded image exceeds the 5 MB size limit.');
+            }
+
+            $info = @getimagesizefromstring($binary);
+            $mime = $info['mime'] ?? null;
+            if (!$mime || !isset($extMap[$mime])) {
+                throw new \InvalidArgumentException('Unsupported image format. Please use JPG, PNG, GIF, or WebP.');
+            }
+
+            $relativePath = $folder . '/' . Str::uuid()->toString() . '.' . $extMap[$mime];
+            Storage::disk('public')->put($relativePath, $binary);
+
+            return $prefix . $quote . asset('storage/' . $relativePath) . $quote;
+        }, $html) ?? $html;
+    }
+
+    /**
      * Bulk import questions from a .docx or .xlsx file.
      */
     public function import(Request $request, DocxQuestionParser $docxParser)
@@ -203,6 +306,15 @@ class QuestionsController extends Controller
         $ext = strtolower($file->getClientOriginalExtension());
 
         try {
+            $quiz = Quizze::findOrFail($quizId);
+            $maxQuestions = ($quiz->total_questions !== null && $quiz->total_questions > 0)
+                ? (int) $quiz->total_questions
+                : null;
+            $existingCount = questions::where('quiz_id', $quizId)->count();
+            if ($maxQuestions !== null && $existingCount >= $maxQuestions) {
+                return back()->with('error', "Question limit reached ({$existingCount}/{$maxQuestions}). Cannot import more questions into this test.");
+            }
+
             if ($ext === 'docx') {
                 $result = $docxParser->parseAndStoreImages(
                     $file->getPathname(),
@@ -222,8 +334,26 @@ class QuestionsController extends Controller
                         ->with('import_warnings', $result['warnings']);
                 }
 
-                DB::transaction(function () use ($quizId, $result) {
-                    foreach ($result['questions'] as $qData) {
+                $importedCount = 0;
+                $skippedDueToLimit = 0;
+                $limitExceededMessage = null;
+
+                DB::transaction(function () use ($quizId, $result, &$importedCount, &$skippedDueToLimit, &$limitExceededMessage) {
+                    $lockedQuiz = Quizze::whereKey($quizId)->lockForUpdate()->firstOrFail();
+                    $maxAllowed = ($lockedQuiz->total_questions !== null && $lockedQuiz->total_questions > 0)
+                        ? (int) $lockedQuiz->total_questions
+                        : null;
+                    $currentCount = questions::where('quiz_id', $quizId)->count();
+                    $remaining = $maxAllowed !== null ? max(0, $maxAllowed - $currentCount) : null;
+
+                    $toImport = $result['questions'];
+                    if ($remaining !== null && count($toImport) > $remaining) {
+                        $skippedDueToLimit = count($toImport) - $remaining;
+                        $toImport = array_slice($toImport, 0, $remaining);
+                        $limitExceededMessage = "Question limit reached ({$maxAllowed}). {$skippedDueToLimit} question(s) were not imported.";
+                    }
+
+                    foreach ($toImport as $qData) {
                         $question = questions::create([
                             'quiz_id' => $quizId,
                             'question_text' => $qData['question_text'],
@@ -240,18 +370,30 @@ class QuestionsController extends Controller
                                 'is_correct' => in_array($letter, $qData['correct_answers'], true) ? 1 : 0,
                             ]);
                         }
+                        $importedCount++;
                     }
                 });
 
-                $count = count($result['questions']);
+                if ($limitExceededMessage !== null) {
+                    $result['warnings'][] = $limitExceededMessage;
+                }
+
+                if ($importedCount === 0) {
+                    return back()
+                        ->with('error', $limitExceededMessage ?? 'No questions were imported.')
+                        ->with('import_errors', $result['errors'])
+                        ->with('import_warnings', $result['warnings']);
+                }
+
                 $imageNote = $result['images_saved'] > 0
                     ? " ({$result['images_saved']} image(s) extracted)"
                     : '';
-                $skippedNote = !empty($result['errors'])
-                    ? ', ' . count($result['errors']) . ' skipped'
+                $skippedCount = count($result['errors']) + $skippedDueToLimit;
+                $skippedNote = $skippedCount > 0
+                    ? ", {$skippedCount} skipped"
                     : '';
 
-                $redirect = back()->with('success', "Imported {$count} question(s) successfully{$imageNote}{$skippedNote}.");
+                $redirect = back()->with('success', "Imported {$importedCount} question(s) successfully{$imageNote}{$skippedNote}.");
 
                 if (!empty($result['errors'])) {
                     $redirect->with('import_errors', $result['errors']);
@@ -264,17 +406,21 @@ class QuestionsController extends Controller
             }
 
             // Excel (.xlsx) import
-            $import = new QuestionsImport($quizId, $defaultType, $defaultMarks);
+            $import = new QuestionsImport($quizId, $defaultType, $defaultMarks, $maxQuestions);
             Excel::import($import, $file);
 
             if ($import->importedCount === 0) {
+                $errorMsg = $import->skippedDueToLimit > 0 && $maxQuestions !== null
+                    ? "Question limit reached ({$existingCount}/{$maxQuestions}). No rows were imported."
+                    : 'No valid rows were imported from the Excel file.';
+
                 return back()
-                    ->with('error', 'No valid rows were imported from the Excel file.')
+                    ->with('error', $errorMsg)
                     ->with('import_errors', $import->errors);
             }
 
             $skippedNote = !empty($import->errors)
-                ? ', ' . count($import->errors) . ' row(s) skipped'
+                ? ', ' . count($import->errors) . ' note(s)'
                 : '';
 
             $redirect = back()->with('success', "Imported {$import->importedCount} question(s) successfully{$skippedNote}.");
