@@ -162,8 +162,21 @@
                                         @endif
                                     </div>
                                     <div class="flex items-center gap-1">
-                                        {{-- <button
-                                            onclick="event.preventDefault(); editTopic('{{ $item }}','{{ route('admin.quizzes.update', $item->id) }}')"
+                                        @php
+                                            $editPayload = [
+                                                'id' => $item->id,
+                                                'name' => $item->name,
+                                                'total_marks' => $item->total_marks,
+                                                'total_questions' => $item->total_questions,
+                                                'duration' => $item->duration,
+                                                'islocked' => (int) $item->islocked,
+                                                'description' => $item->description,
+                                                'action' => route('admin.quizzes.update', $item->id),
+                                            ];
+                                        @endphp
+                                        <button type="button"
+                                            onclick='editTest(@json($editPayload))'
+                                            title="Edit test"
                                             class="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-md transition-all">
                                             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"
                                                 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -171,8 +184,8 @@
                                                 <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
                                                 <path d="m15 5 4 4" />
                                             </svg>
-                                        </button> --}}
-                                        <button onclick="confirmDelete('{{ route('admin.quizzes.destroy', $item->id) }}')"
+                                        </button>
+                                        <button type="button" onclick="confirmDelete('{{ route('admin.quizzes.destroy', $item->id) }}')"
                                             class="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-all">
                                             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"
                                                 viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -192,6 +205,9 @@
                                 </a>
                                 <h4 class="font-bold text-slate-900 mb-2 relative z-10">Total Marks:-
                                     {{ $item->total_marks ?? 'N/A' }}
+                                </h4>
+                                <h4 class="font-bold text-slate-900 mb-2 relative z-10">Questions:-
+                                    {{ $item->questions_count ?? 0 }} / {{ $item->total_questions ?? 'Unlimited' }}
                                 </h4>
                                 <h4 class="font-bold text-slate-900 mb-2 relative z-10">Duration:-
                                     {{ $item->duration ?? 'N/A' }}Min
@@ -290,8 +306,16 @@
                             <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">
                                 Total Marks
                             </label>
-                            <input type="number" id="" name="total_marks" value=""
+                            <input type="number" id="" name="total_marks" value="" min="1" required
                                 placeholder="E.g 100"
+                                class="title w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-500 outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">
+                                Total Questions (Max Limit)
+                            </label>
+                            <input type="number" name="total_questions" value="" min="1" required
+                                placeholder="E.g 50"
                                 class="title w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-500 outline-none">
                         </div>
                         <div>
@@ -299,7 +323,7 @@
                                 Duration in minutes
                             </label>
 
-                            <input type="number" id="" name="duration" value="" placeholder="120 min"
+                            <input type="number" id="" name="duration" value="" min="1" required placeholder="120 min"
                                 class="title w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-500 outline-none">
 
                         </div>
@@ -325,9 +349,9 @@
                     </div>
 
                     <div class="flex justify-end pt-6 gap-3">
-                        <button onclick="openMapSubjectModal()"
+                        <button type="button" onclick="openMapSubjectModal()"
                             class="px-6 py-2.5 bg-slate-100 text-slate-600 font-semibold rounded-xl hover:bg-slate-200 transition-all">Cancel</button>
-                        <button
+                        <button type="submit"
                             class="px-6 py-2.5 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 transition-all">Map
                             Test </button>
                     </div>
@@ -336,6 +360,88 @@
             </div>
         </div>
 
+    </div>
+
+    <!-- Edit Test Modal -->
+    <div id="editTestModal"
+        class="modal opacity-0 pointer-events-none fixed w-full h-full top-0 left-0 flex items-center justify-center z-50">
+        <div class="modal-overlay absolute w-full h-full bg-slate-900 opacity-50" onclick="closeEditTestModal()"></div>
+
+        <div class="modal-container bg-white w-11/12 md:max-w-md mx-auto rounded-2xl shadow-lg z-50 overflow-y-auto max-h-[90vh]">
+            <div class="modal-content py-6 text-left px-8">
+                <div class="flex justify-between items-center pb-4 border-b border-slate-100">
+                    <p class="text-xl font-bold text-slate-900">Edit Test Series</p>
+                    <div class="modal-close cursor-pointer z-50" onclick="closeEditTestModal()">
+                        <svg class="fill-current text-slate-500 hover:text-slate-900" xmlns="http://www.w3.org/2000/svg"
+                            width="18" height="18" viewBox="0 0 18 18">
+                            <path
+                                d="M14.53 4.53l-1.06-1.06L9 7.94 4.53 3.47 3.47 4.53 7.94 9l-4.47 4.47 1.06 1.06L9 10.06l4.47 4.47 1.06-1.06L10.06 9z">
+                            </path>
+                        </svg>
+                    </div>
+                </div>
+                <form id="edit-test-form" method="POST" action="" class="space-y-4 mt-6">
+                    @csrf
+                    @method('PUT')
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Enter Test
+                            Title
+                        </label>
+                        <input type="text" id="edit_test_title" name="title" required
+                            placeholder="E.g CGL Exam 2025 Test"
+                            class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">
+                            Total Marks
+                        </label>
+                        <input type="number" id="edit_test_total_marks" name="total_marks" min="1" required
+                            placeholder="E.g 100"
+                            class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">
+                            Total Questions (Max Limit)
+                        </label>
+                        <input type="number" id="edit_test_total_questions" name="total_questions" min="1" required
+                            placeholder="E.g 50"
+                            class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">
+                            Duration in minutes
+                        </label>
+                        <input type="number" id="edit_test_duration" name="duration" min="1" required
+                            placeholder="120 min"
+                            class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">
+                            Is Locked
+                        </label>
+                        <select id="edit_test_islocked" name="islocked"
+                            class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 outline-none">
+                            <option value="1">Yes</option>
+                            <option value="0">No</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Description
+                        </label>
+                        <textarea id="edit_test_description" name="description" rows="2" required
+                            class="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition-all resize-none"></textarea>
+                    </div>
+
+                    <div class="flex justify-end pt-6 gap-3">
+                        <button type="button" onclick="closeEditTestModal()"
+                            class="px-6 py-2.5 bg-slate-100 text-slate-600 font-semibold rounded-xl hover:bg-slate-200 transition-all">Cancel</button>
+                        <button type="submit"
+                            class="px-6 py-2.5 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 transition-all">Update
+                            Test</button>
+                    </div>
+                </form>
+            </div>
+        </div>
     </div>
 
     <script>
@@ -349,6 +455,26 @@
 
         function mapSubject() {
             openMapSubjectModal();
+        }
+
+        function editTest(test) {
+            document.getElementById('edit-test-form').action = test.action;
+            document.getElementById('edit_test_title').value = test.name || '';
+            document.getElementById('edit_test_total_marks').value = test.total_marks ?? '';
+            document.getElementById('edit_test_total_questions').value = test.total_questions ?? '';
+            document.getElementById('edit_test_duration').value = test.duration ?? '';
+            document.getElementById('edit_test_islocked').value = test.islocked ? '1' : '0';
+            document.getElementById('edit_test_description').value = test.description || '';
+
+            const modal = document.getElementById('editTestModal');
+            modal.classList.remove('opacity-0', 'pointer-events-none');
+            document.querySelector('body').classList.add('modal-active');
+        }
+
+        function closeEditTestModal() {
+            const modal = document.getElementById('editTestModal');
+            modal.classList.add('opacity-0', 'pointer-events-none');
+            document.querySelector('body').classList.remove('modal-active');
         }
     </script>
 @endsection

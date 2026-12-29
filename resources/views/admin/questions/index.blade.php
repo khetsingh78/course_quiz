@@ -56,6 +56,12 @@
     </style>
 @endpush
 @section('header')
+    @php
+        $questionCount = $questions->count();
+        $maxQuestions = (!empty($quiz) && !empty($quiz->total_questions)) ? (int) $quiz->total_questions : null;
+        $remainingQuestions = $maxQuestions !== null ? max(0, $maxQuestions - $questionCount) : null;
+        $isLimitReached = $maxQuestions !== null && $questionCount >= $maxQuestions;
+    @endphp
     <header class="h-20 bg-white border-b border-slate-200 flex items-center justify-between px-8 shrink-0 gap-4">
         <div class="flex flex-col min-w-0">
             <h2 class="text-lg font-bold text-slate-900 truncate">
@@ -79,7 +85,7 @@
                                     d="m1 9 4-4-4-4" />
                             </svg>
                             <span class="text-[10px] font-medium text-slate-500 uppercase tracking-wider">
-                                Questions ({{ $questions->count() }})</span>
+                                Questions ({{ $questionCount }}@if ($maxQuestions !== null) / {{ $maxQuestions }}@endif)</span>
                         </div>
                     </li>
                 </ol>
@@ -87,7 +93,8 @@
         </div>
         <div class="flex items-center gap-3 shrink-0">
             <button type="button" onclick="openQuestionModal()"
-                class="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 text-white text-sm font-semibold rounded-xl hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100">
+                @if ($isLimitReached) disabled title="Question limit reached ({{ $questionCount }}/{{ $maxQuestions }})" @endif
+                class="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 text-white text-sm font-semibold rounded-xl transition-all shadow-lg shadow-indigo-100 {{ $isLimitReached ? 'opacity-50 cursor-not-allowed' : 'hover:bg-indigo-700' }}">
                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
                     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="12" cy="12" r="10" />
@@ -97,7 +104,8 @@
                 Create Question
             </button>
             <button type="button" onclick="openQuestionModalImport()"
-                class="flex items-center gap-2 px-5 py-2.5 bg-emerald-600 text-white text-sm font-semibold rounded-xl hover:bg-emerald-700 transition-all shadow-lg shadow-emerald-100">
+                @if ($isLimitReached) disabled title="Question limit reached ({{ $questionCount }}/{{ $maxQuestions }})" @endif
+                class="flex items-center gap-2 px-5 py-2.5 bg-emerald-600 text-white text-sm font-semibold rounded-xl transition-all shadow-lg shadow-emerald-100 {{ $isLimitReached ? 'opacity-50 cursor-not-allowed' : 'hover:bg-emerald-700' }}">
                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none"
                     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -480,6 +488,14 @@
                 <input type="hidden" name="quiz_id" value="{{ $quiz_id }}">
 
                 <div class="p-6 overflow-y-auto space-y-5 flex-1">
+                    @if (!empty($quiz) && !empty($quiz->total_questions))
+                        @php
+                            $importRemaining = max(0, (int) $quiz->total_questions - $questions->count());
+                        @endphp
+                        <div class="p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-xs font-medium text-indigo-800">
+                            Limit: {{ $questions->count() }} / {{ (int) $quiz->total_questions }} questions added ({{ $importRemaining }} remaining). Extra questions beyond the limit will be skipped.
+                        </div>
+                    @endif
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
                             <label class="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-1">Default Question Type</label>
@@ -583,72 +599,130 @@
             ['clean']
         ];
 
+        const questionImageUploadUrl = @json(route('admin.questions.upload-image'));
+        const currentQuizId = {{ (int) $quiz_id }};
+        let pendingImageUploads = 0;
+
+        function uploadEditorImage(file, quill) {
+            if (!file) return;
+
+            const allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+            if (!allowedTypes.includes(file.type)) {
+                sweet('error', 'Only JPG, PNG, GIF, and WebP images are allowed.');
+                return;
+            }
+            if (file.size > 5 * 1024 * 1024) {
+                sweet('error', 'Image size must be 5 MB or less.');
+                return;
+            }
+
+            const token = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+            const formData = new FormData();
+            formData.append('image', file);
+            if (currentQuizId > 0) {
+                formData.append('quiz_id', currentQuizId);
+            }
+
+            const range = quill.getSelection(true) || { index: quill.getLength() };
+            pendingImageUploads++;
+
+            fetch(questionImageUploadUrl, {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': token
+                },
+                body: formData
+            })
+                .then(response => response.json().then(data => ({ ok: response.ok, data })))
+                .then(({ ok, data }) => {
+                    if (!ok || !data.success || !data.url) {
+                        sweet('error', data.message || 'Image upload failed.');
+                        return;
+                    }
+                    quill.insertEmbed(range.index, 'image', data.url, 'user');
+                    quill.setSelection(range.index + 1, 0, 'silent');
+                })
+                .catch(error => {
+                    sweet('error', error.message || 'Image upload failed.');
+                })
+                .finally(() => {
+                    pendingImageUploads = Math.max(0, pendingImageUploads - 1);
+                });
+        }
+
+        function createQuillEditor(selector, toolbarOptions, placeholder) {
+            const quill = new Quill(selector, {
+                modules: {
+                    toolbar: {
+                        container: toolbarOptions,
+                        handlers: {
+                            image: function () {
+                                const input = document.createElement('input');
+                                input.setAttribute('type', 'file');
+                                input.setAttribute('accept', 'image/png,image/jpeg,image/gif,image/webp');
+                                input.addEventListener('change', () => {
+                                    const file = input.files && input.files[0];
+                                    if (file) {
+                                        uploadEditorImage(file, this.quill);
+                                    }
+                                });
+                                input.click();
+                            }
+                        }
+                    }
+                },
+                theme: 'snow',
+                placeholder: placeholder
+            });
+
+            quill.root.addEventListener('paste', (e) => {
+                const items = (e.clipboardData && e.clipboardData.items) || [];
+                const imageFiles = [];
+                for (let i = 0; i < items.length; i++) {
+                    if (items[i].type && items[i].type.startsWith('image/')) {
+                        const file = items[i].getAsFile();
+                        if (file) imageFiles.push(file);
+                    }
+                }
+                if (imageFiles.length > 0) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    imageFiles.forEach(file => uploadEditorImage(file, quill));
+                }
+            }, true);
+
+            quill.root.addEventListener('drop', (e) => {
+                const files = (e.dataTransfer && e.dataTransfer.files) || [];
+                const imageFiles = Array.from(files).filter(file => file.type && file.type.startsWith('image/'));
+                if (imageFiles.length > 0) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    imageFiles.forEach(file => uploadEditorImage(file, quill));
+                }
+            }, true);
+
+            return quill;
+        }
+
         let questionQuill, option1Quill, option2Quill, option3Quill, option4Quill, explanationQuill;
         function initQuill() {
-            questionQuill = new Quill('#questionEditor', {
-                modules: { toolbar: fullToolbarOptions },
-                theme: 'snow',
-                placeholder: 'Write your question here...'
-            });
-            option1Quill = new Quill('#option1Editor', {
-                modules: { toolbar: optionToolbarOptions },
-                theme: 'snow',
-                placeholder: 'Option 1 (A)...'
-            });
-            option2Quill = new Quill('#option2Editor', {
-                modules: { toolbar: optionToolbarOptions },
-                theme: 'snow',
-                placeholder: 'Option 2 (B)...'
-            });
-            option3Quill = new Quill('#option3Editor', {
-                modules: { toolbar: optionToolbarOptions },
-                theme: 'snow',
-                placeholder: 'Option 3 (C)...'
-            });
-            option4Quill = new Quill('#option4Editor', {
-                modules: { toolbar: optionToolbarOptions },
-                theme: 'snow',
-                placeholder: 'Option 4 (D)...'
-            });
-            explanationQuill = new Quill('#explanationEditor', {
-                modules: { toolbar: optionToolbarOptions },
-                theme: 'snow',
-                placeholder: 'Optional explanation...'
-            });
+            questionQuill = createQuillEditor('#questionEditor', fullToolbarOptions, 'Write your question here...');
+            option1Quill = createQuillEditor('#option1Editor', optionToolbarOptions, 'Option 1 (A)...');
+            option2Quill = createQuillEditor('#option2Editor', optionToolbarOptions, 'Option 2 (B)...');
+            option3Quill = createQuillEditor('#option3Editor', optionToolbarOptions, 'Option 3 (C)...');
+            option4Quill = createQuillEditor('#option4Editor', optionToolbarOptions, 'Option 4 (D)...');
+            explanationQuill = createQuillEditor('#explanationEditor', optionToolbarOptions, 'Optional explanation...');
         }
 
         let questionQuillEdit, option1QuillEdit, option2QuillEdit, option3QuillEdit, option4QuillEdit, explanationQuillEdit;
         function initQuillEdit() {
-            questionQuillEdit = new Quill('#questionEditorEdit', {
-                modules: { toolbar: fullToolbarOptions },
-                theme: 'snow',
-                placeholder: 'Write your question here...'
-            });
-            option1QuillEdit = new Quill('#option1EditorEdit', {
-                modules: { toolbar: optionToolbarOptions },
-                theme: 'snow',
-                placeholder: 'Option 1 (A)...'
-            });
-            option2QuillEdit = new Quill('#option2EditorEdit', {
-                modules: { toolbar: optionToolbarOptions },
-                theme: 'snow',
-                placeholder: 'Option 2 (B)...'
-            });
-            option3QuillEdit = new Quill('#option3EditorEdit', {
-                modules: { toolbar: optionToolbarOptions },
-                theme: 'snow',
-                placeholder: 'Option 3 (C)...'
-            });
-            option4QuillEdit = new Quill('#option4EditorEdit', {
-                modules: { toolbar: optionToolbarOptions },
-                theme: 'snow',
-                placeholder: 'Option 4 (D)...'
-            });
-            explanationQuillEdit = new Quill('#explanationEditorEdit', {
-                modules: { toolbar: optionToolbarOptions },
-                theme: 'snow',
-                placeholder: 'Optional explanation...'
-            });
+            questionQuillEdit = createQuillEditor('#questionEditorEdit', fullToolbarOptions, 'Write your question here...');
+            option1QuillEdit = createQuillEditor('#option1EditorEdit', optionToolbarOptions, 'Option 1 (A)...');
+            option2QuillEdit = createQuillEditor('#option2EditorEdit', optionToolbarOptions, 'Option 2 (B)...');
+            option3QuillEdit = createQuillEditor('#option3EditorEdit', optionToolbarOptions, 'Option 3 (C)...');
+            option4QuillEdit = createQuillEditor('#option4EditorEdit', optionToolbarOptions, 'Option 4 (D)...');
+            explanationQuillEdit = createQuillEditor('#explanationEditorEdit', optionToolbarOptions, 'Optional explanation...');
         }
 
         function openQuestionModal() {
@@ -703,6 +777,10 @@
         });
 
         function saveQuestion(action, quiz_id) {
+            if (pendingImageUploads > 0) {
+                sweet('error', 'Please wait for image upload to finish.');
+                return;
+            }
             const formData = {
                 quiz_id: quiz_id,
                 question: questionQuill.root.innerHTML,
@@ -744,6 +822,10 @@
         }
 
         function updateQuestion() {
+            if (pendingImageUploads > 0) {
+                sweet('error', 'Please wait for image upload to finish.');
+                return;
+            }
             const questionIdEdit = document.getElementById('questionIdEdit').value;
             const formData = {
                 question_id: questionIdEdit,

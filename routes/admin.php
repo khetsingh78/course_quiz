@@ -36,6 +36,8 @@ Route::middleware(['auth', 'admin'])
         Route::resource('testseries', QuizTestSeriesController::class);
         Route::resource('quizzes', QuizzesController::class);
         Route::resource('questions', QuestionsController::class);
+        Route::post('/questions/upload-image', [QuestionsController::class, 'uploadImage'])
+            ->name('questions.upload-image');
         Route::post('/questions/import', [QuestionsController::class, 'import'])
             ->name('questions.import');
         Route::get('/questions/sample/{type}', [QuestionsController::class, 'downloadSample'])

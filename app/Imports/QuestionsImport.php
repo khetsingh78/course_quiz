@@ -4,6 +4,7 @@ namespace App\Imports;
 
 use App\Models\options;
 use App\Models\questions;
+use App\Models\Quizze;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Concerns\ToCollection;
@@ -14,21 +15,31 @@ class QuestionsImport implements ToCollection, WithHeadingRow
     protected int $quizId;
     protected string $defaultType;
     protected int $defaultMarks;
+    protected ?int $maxQuestions;
 
     public int $importedCount = 0;
+    public int $skippedDueToLimit = 0;
     /** @var array<int, string> */
     public array $errors = [];
 
-    public function __construct(int $quizId, string $defaultType = 'mcq', int $defaultMarks = 1)
+    public function __construct(int $quizId, string $defaultType = 'mcq', int $defaultMarks = 1, ?int $maxQuestions = null)
     {
         $this->quizId = $quizId;
         $this->defaultType = in_array($defaultType, ['mcq', 'pyq'], true) ? $defaultType : 'mcq';
         $this->defaultMarks = max(1, $defaultMarks);
+        $this->maxQuestions = ($maxQuestions !== null && $maxQuestions > 0) ? $maxQuestions : null;
     }
 
     public function collection(Collection $rows)
     {
         DB::transaction(function () use ($rows) {
+            $quiz = Quizze::whereKey($this->quizId)->lockForUpdate()->first();
+            $maxAllowed = ($quiz && $quiz->total_questions !== null && $quiz->total_questions > 0)
+                ? (int) $quiz->total_questions
+                : $this->maxQuestions;
+            $currentCount = questions::where('quiz_id', $this->quizId)->count();
+            $remaining = $maxAllowed !== null ? max(0, $maxAllowed - $currentCount) : null;
+
             foreach ($rows as $index => $row) {
                 $rowNumber = $index + 2; // heading row is row 1
                 $questionText = trim((string) ($row['question'] ?? ''));
@@ -42,6 +53,11 @@ class QuestionsImport implements ToCollection, WithHeadingRow
 
                 // Skip completely blank trailing rows
                 if ($questionText === '' && implode('', $optionValues) === '') {
+                    continue;
+                }
+
+                if ($remaining !== null && $remaining <= 0) {
+                    $this->skippedDueToLimit++;
                     continue;
                 }
 
@@ -89,6 +105,13 @@ class QuestionsImport implements ToCollection, WithHeadingRow
                 }
 
                 $this->importedCount++;
+                if ($remaining !== null) {
+                    $remaining--;
+                }
+            }
+
+            if ($this->skippedDueToLimit > 0 && $maxAllowed !== null) {
+                $this->errors[] = "Question limit reached ({$maxAllowed}). {$this->skippedDueToLimit} row(s) were not imported.";
             }
         });
     }
